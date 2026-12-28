@@ -11,16 +11,22 @@ button:focus-visible{outline:3px dashed white}
 </style>
 <canvas aria-label="Типо грибок. Бег — стрелки или A и D, прыжок — пробел, W или вверх. Пауза — Escape."></canvas>
 <button id="play">Играть</button><button id="sound">Звук</button><button id="pause">Пауза</button>
-<button id="duo">Два игрока</button><button id="dive">Нырнуть</button><button id="select">Выбрать этап</button><button id="back">Назад</button><script>
+<button id="duo">Два игрока — гонка</button><button id="dive">Нырнуть</button><button id="select">Выбрать этап</button><button id="back">Назад</button><script>
 'use strict';
-const $=id=>document.getElementById(id), canvas=document.querySelector('canvas'), c=canvas.getContext('2d');
+const $=id=>document.getElementById(id), canvas=document.querySelector('canvas');
+let c=canvas.getContext('2d');
+const pane=document.createElement('canvas');
 const play=$('play'), mute=$('sound'), pause=$('pause'), ink='#25203c', cream='#fff8dc';
 let W,H,G,offset,touch,mode='menu',stage=1,score=0,hp=3,cam=0,time=0,clock=0;
 let p,land,pipes,bricks,enemies,fx,castle,checkpoint,buffer,grace,walk;
 const duo=$('duo'),dive=$('dive');
-let pair=false,player=0,row=0,startStage=1,slots=[],gate=null,reef=null,padMove=0,previous=[],padId=-1;
+let pair=false,player=0,row=0,runners=[],gate=null,reef=null,padMove=0,previous=[],padId=-1;
+const colors=['#ffbf57','#60f6f1'];
+let split=false,winner=-1,priority=0,pad2=-1,lastPad2=[];
 const pressedKeys=new Set(), held=new Set(), fingers=new Map();
-const down=k=>padMove===(k==='r'?1:-1)||held.has(k)||[...fingers.values()].includes(k);
+const down=k=>pair
+ ? runners[player].axis===(k==='r'?1:-1)||pressedKeys.has(player?(k==='r'?'ArrowRight':'ArrowLeft'):(k==='r'?'KeyD':'KeyA'))||[...fingers.values()].includes(player+k)
+ : padMove===(k==='r'?1:-1)||held.has(k)||[...fingers.values()].includes(k);
 const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
 function resize(){
  touch=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
@@ -43,10 +49,10 @@ function tone(a,b,d,type='square',delay=0){
  o.connect(v).connect(ac.destination);o.start(s);o.stop(s+d);
 }
 function change(m){
- pressedKeys.clear();
- mode=m;duo.hidden=m!=='menu';dive.hidden=true;padMove=0;select.hidden=m!=='menu'||unlocked===1;back.hidden=!['pause','over','win','next','turn'].includes(m);held.clear();fingers.clear();buffer=0;
+ pressedKeys.clear();for(const r of runners){r.axis=0;r.buffer=0}
+ mode=m;duo.hidden=m!=='menu';dive.hidden=true;padMove=0;select.hidden=m!=='menu'||unlocked===1;back.hidden=!['pause','over','win','next'].includes(m);held.clear();fingers.clear();buffer=0;
  play.hidden=m==='run';pause.hidden=m!=='run';
- play.textContent=m==='menu'?'Один игрок':m==='turn'?'Начать ход':m==='pause'?'Продолжить':m==='next'?'Дальше':'Играть снова';
+ play.textContent=m==='menu'?'Один игрок':m==='pause'?'Продолжить':m==='next'?'Дальше':'Играть снова';
 }
 function hero(x){return {x,y:G,w:17,h:21,vx:0,vy:0,dir:1,inv:0,lock:0,ground:true}}
 
@@ -120,46 +126,56 @@ function level(n){
  castle=x+(guard?323:132);
  land.push({x,y:G,w:castle+115-x,h:500});
  if(guard)foe(x+88,castle-25,'boss');
+ if(pair){
+  split=false;winner=-1;priority=n%2;
+  runners=[0,1].map(i=>({
+   p:hero(38),hp:3,remaining,checkpoint,grace,walk:0,buffer:0,reef:null,
+   coins:runners[i]?.coins||0,score:runners[i]?.score||0,wins:runners[i]?.wins||0,
+   axis:0,delay:0,finish:null
+  }));
+  loadRunner(0)
+ }
  change('run');
 }
 function cycle(dir){
  pick=1+(pick-1+dir+unlocked)%unlocked;
 }
 select.onclick=()=>{cycle(1);select.blur()};
-back.onclick=()=>{pair=false;player=row=0;slots=[];reef=null;pick=unlocked;region=0;cam=0;change('menu');back.blur()};
+back.onclick=()=>{pair=false;player=row=0;runners=[];reef=null;pick=unlocked;region=0;cam=0;change('menu');back.blur()};
 
-// Each player owns a separate world, including moving objects and remaining time.
-function saveTurn(){
- const state=[stage,region,score,coins,hp,clock,remaining,cam,checkpoint,p,land,pipes,bricks,enemies,fx,castle,ledges,springs,vents,items,gate,entry,walk,grace,reason,bonus];
- slots[player]={score,hp,stage,restore(){
-  [stage,region,score,coins,hp,clock,remaining,cam,checkpoint,p,land,pipes,bricks,enemies,fx,castle,ledges,springs,vents,items,gate,entry,walk,grace,reason,bonus]=state
- }}
+// Physics is shared with solo. Only the runner's state changes between updates.
+function loadRunner(i){
+ player=i;
+ ({p,score,coins,hp,checkpoint,grace,walk,remaining,buffer,reef}=runners[i])
 }
-function passTurn(){
- saveTurn();
- const other=1-player;
- if(slots[other]?.hp===0){change(hp?'run':'over');return}
- player=other;
- if(slots[player])slots[player].restore();
- else{score=coins=0;hp=3;level(startStage)}
- change('turn')
+function storeRunner(){
+ Object.assign(runners[player],{p,score,coins,hp,checkpoint,grace,walk,remaining,buffer,reef})
 }
 function startGame(two,n){
- pair=two;player=0;slots=[];startStage=n;
- score=coins=0;hp=3;level(n);
- if(pair)change('turn')
+ pair=two;player=0;runners=[];
+ score=coins=0;hp=3;level(n)
 }
 function action(){
  unlock();
- if(mode==='pause'||mode==='turn')change('run');
- else if(mode==='next'){level(stage+1);if(pair)passTurn()}
+ if(mode==='pause')change('run');
+ else if(mode==='next')level(stage+1);
  else if(mode==='menu')startGame(row===1,pick);
- else if(mode==='over'&&!pair){score=entry.score;coins=entry.coins;hp=3;level(stage)}
- else if(mode==='over'||mode==='win')startGame(pair,mode==='win'?1:startStage);
+ else if(mode==='over'){score=entry.score;coins=entry.coins;hp=3;level(stage)}
+ else if(mode==='win')startGame(pair,1);
  play.blur()
 }
+function jump(i){
+ if(pair)runners[i].buffer=.13;
+ else buffer=.13
+}
+function submerge(i){
+ if(!pair){diveIn();return}
+ if(mode!=='run'||runners[i].delay)return;
+ loadRunner(i);diveIn();storeRunner();loadRunner(0)
+}
 duo.onclick=()=>{row=1;action();duo.blur()};
-play.onclick=()=>{if(mode==='menu')row=0;action()};pause.onclick=()=>{change('pause');pause.blur()};
+play.onclick=()=>{if(mode==='menu')row=0;action()};
+pause.onclick=()=>{change('pause');pause.blur()};
 mute.onclick=()=>{unlock();silent=!silent;tone(420,650,.11);mute.blur()};
 const keys={ArrowLeft:'l',KeyA:'l',ArrowRight:'r',KeyD:'r',ArrowUp:'j',KeyW:'j',Space:'j'};
 onkeydown=e=>{
@@ -167,7 +183,7 @@ onkeydown=e=>{
  if(!keys[e.code]&&!['ArrowDown','KeyS','Enter','Escape','KeyP'].includes(e.code))return;
  e.preventDefault();if(e.repeat)return;
  if(['ArrowDown','KeyS'].includes(e.code)){
-  if(mode==='menu')row=1;else diveIn();return
+  if(mode==='menu')row=1;else if(mode==='run')submerge(Number(e.code==='ArrowDown'));return
  }
  if(mode==='menu'&&['ArrowUp','KeyW'].includes(e.code)){row=0;return}
  if(mode==='menu'&&['l','r'].includes(keys[e.code])){cycle(keys[e.code]==='r'?1:-1);return}
@@ -176,7 +192,7 @@ onkeydown=e=>{
  }
  if(mode!=='run'){if(e.code==='Enter'||keys[e.code]==='j')action();return}
  if(keys[e.code]){
-  pressedKeys.add(e.code);held.add(keys[e.code]);if(keys[e.code]==='j')buffer=.13;
+  pressedKeys.add(e.code);held.add(keys[e.code]);if(keys[e.code]==='j')jump(Number(e.code==='ArrowUp'));
  }
 };
 onkeyup=e=>{
@@ -188,6 +204,17 @@ canvas.onpointerdown=e=>{
  if(mode!=='run')return;
  canvas.setPointerCapture(e.pointerId);
  const x=e.clientX*W/innerWidth;
+ if(pair){
+  const y=e.clientY*H/innerHeight;
+  for(const key of raceButtons()){
+   if(x<key.x||x>key.x+key.size||y<key.y||y>key.y+key.size)continue;
+   if(key.k==='j')jump(key.i);
+   else if(key.k==='d')submerge(key.i);
+   else fingers.set(e.pointerId,key.i+key.k);
+   break
+  }
+  return
+ }
  const k=touch&&x<W/2?(x<51?'l':'r'):'j';
  fingers.set(e.pointerId,k);if(k==='j')buffer=.13;
 };
@@ -197,31 +224,35 @@ function gamepads(){
  let devices;
  try{devices=navigator.getGamepads?.()}catch{devices=[]}
  const pads=Array.from(devices||[]).filter(Boolean);
- if(mode==='run'&&padId>=0&&!pads.some(device=>device.index===padId))change('pause');
- const pad=pads[pair?player:0]||pads[0];
- if(!pad){
-  previous=[];padId=-1;padMove=0;return
+ if(mode==='run'&&[padId,pair?pad2:-1].some(id=>id>=0&&!pads.some(device=>device.index===id)))change('pause');
+ const before=mode;
+ for(let i=0;i<2;i++){
+  const pad=pads[i],id=pad?.index??-1;
+  const btn=k=>!!pad?.buttons[k]?.pressed;
+  const ax=pad?.axes[0]||0,ay=pad?.axes[1]||0;
+  const state=[btn(0),btn(9),btn(8),btn(12)||ay<-.5,btn(13)||ay>.5,btn(14)||ax<-.35,btn(15)||ax>.35,btn(1)];
+  const prev=i?lastPad2:previous;
+  const connected=id===(i?pad2:padId);
+  const press=k=>connected&&state[k]&&!prev[k];
+  if(i){lastPad2=state;pad2=id}else{previous=state;padId=id}
+  if(mode!==before||(!pair&&i))continue;
+  const axis=mode==='run'?Number(state[6])-Number(state[5]):0;
+  if(pair)runners[i].axis=axis;else padMove=axis;
+  if(mode==='menu'){
+   if(press(2))row=1-row;
+   if(press(3))row=0;if(press(4))row=1;
+   if(press(5))cycle(-1);if(press(6))cycle(1)
+  }
+  if(press(7)&&!back.hidden)back.click();
+  else if(mode==='run'){
+   if(press(1)||press(7))change('pause');
+   else if(press(4))submerge(i);
+   else if(press(0))jump(i)
+  }else if(press(0)||press(1))action()
  }
- const btn=i=>!!pad.buttons[i]?.pressed;
- const state=[btn(0),btn(9),btn(8),btn(12)||pad.axes[1]<-.5,btn(13)||pad.axes[1]>.5,btn(14)||pad.axes[0]<-.35,btn(15)||pad.axes[0]>.35,btn(1)];
- if(padId!==pad.index){previous=state;padId=pad.index}
- const press=i=>state[i]&&!previous[i];
- padMove=mode==='run'?Number(state[6])-Number(state[5]):0;
- if(mode==='menu'){
-  if(press(2))row=1-row;
-  if(press(3))row=0;if(press(4))row=1;
-  if(press(5))cycle(-1);if(press(6))cycle(1)
- }
- if(press(7)&&!back.hidden)back.click();
- else if(mode==='run'){
-  if(press(1)||press(7))change('pause');
-  else if(press(4))diveIn();
-  else if(press(0))buffer=.13
- }else if(press(0)||press(1))action();
- previous=state
 }
 
-// The bonus area runs on its own clock. The regular stage is frozen.
+// The bonus area runs on its own clock. In a race the other runner keeps moving.
 function nearGate(){return gate&&!gate.used&&Math.abs(p.x-gate.x)<23&&p.ground&&p.y===G}
 function diveIn(){
  if(mode!=='run'||reef||!nearGate())return;
@@ -258,7 +289,10 @@ function hurt(pit,e){
  if(!pit&&p.shield){p.shield=false;p.inv=2;burst(p.x,p.y-17,'#73ffff');return}
  hp--;
  tone(295,48,.42,'sawtooth');
- if(!hp){change('over');return}
+ if(!hp){
+  if(pair){runners[player].delay=3;p=hero(checkpoint);grace=.09;return}
+  change('over');return
+ }
  if(pit){p=hero(checkpoint);grace=.09;cam=Math.max(0,p.x-W*.32)}
  else{p.vx=p.x<e.x?-146:146;p.vy=-193;p.ground=false;p.lock=.22;grace=0}
  p.inv=2;
@@ -266,24 +300,64 @@ function hurt(pit,e){
 const horizontal=(a,b)=>a.x+a.w/2>b.x&&a.x-a.w/2<b.x+b.w;
 function flame(b){return Math.max(0,Math.sin(clock*2.7+b.phase)*62)}
 
+function worldStep(dt){
+ clock+=dt;
+ for(const b of ledges)if(b.base){
+  b.old=b.x;b.x=b.base+29*Math.sin(clock*1.9)
+ }
+ for(const e of enemies){
+  if(e.flat){e.flat-=dt;continue}
+  e.top=e.y-e.h;
+  e.x+=e.vx*dt;
+  if(e.x<e.l||e.x>e.r){e.x=clamp(e.x,e.l,e.r);e.vx*=-1}
+  e.blink-=dt;
+  const big=e.kind==='boss';
+  if(e.kind==='fly')e.y=G-49+22*Math.sin(clock*2.9+e.l);
+  else{
+   if((e.jump-=dt)<=0){e.vy=big?-138:-186;e.jump=big?2.9-region*.14:4-region*.21}
+   e.vy+=678*dt;e.y=Math.min(G,e.y+e.vy*dt);if(e.y===G)e.vy=0;
+  }
+ }
+ enemies=enemies.filter(e=>e.flat>=0);
+ for(const f of fx){f.x+=f.vx*dt;f.y+=f.vy*dt;if(!f.label)f.vy+=420*dt;f.life-=dt}
+ fx=fx.filter(f=>f.life>0);
+}
 function tick(dt){
- const lives=hp;
- if(reef){swim(dt);return}
- advance(dt);
- if(pair&&hp<lives)passTurn()
+ if(!pair&&reef){swim(dt);return}
+ worldStep(dt);
+ if(!pair){advance(dt);return}
+
+ // Alternate priority for simultaneous claims. Every pickup exists only once.
+ priority=1-priority;
+ for(const i of [priority,1-priority]){
+  loadRunner(i);
+  const r=runners[i];
+  if(r.delay>0){
+   r.delay=Math.max(0,r.delay-dt);
+   if(!r.delay){hp=3;p.inv=2;buffer=0}
+  }else if(reef)swim(dt);
+  else advance(dt);
+  storeRunner()
+ }
+ loadRunner(0);
+ const [a,b]=runners;
+ if(a.finish!==null||b.finish!==null){
+  winner=a.finish===b.finish?-1:b.finish===null||a.finish!==null&&a.finish<b.finish?0:1;
+  for(const [i,r] of runners.entries())if(winner===i||winner===-1){
+   r.wins++;r.score+=Math.ceil(r.remaining)*5
+  }
+  loadRunner(0);finishLevel()
+ }
 }
 function advance(dt){
- clock+=dt;remaining-=dt;
+ remaining-=dt;
  if(remaining<=0){
   remaining=0;reason='Время вышло';hurt(true);
-  if(hp){remaining=60;reason=''}
+  if(hp||pair){remaining=60;reason=''}
   return
  }
- for(const b of ledges)if(b.base){
-  const next=b.base+29*Math.sin(clock*1.9);
-  if(p.ground&&p.y===b.y&&horizontal(p,b))p.x+=next-b.x;
-  b.x=next;
- }
+ for(const b of ledges)if(b.base&&p.ground&&p.y===b.y&&horizontal(p,{x:b.old,w:b.w}))p.x+=b.x-b.old;
+ const lastX=p.x;
  buffer-=dt;p.inv-=dt;p.lock-=dt;grace-=dt;
  const direction=Number(down('r'))-Number(down('l'));
  if(p.lock<=0){
@@ -328,17 +402,8 @@ function advance(dt){
  if(p.ground)walk+=Math.abs(p.vx)*dt;
  if(p.y>G+55){hurt(true);return}
  for(const e of enemies){
-  if(e.flat){e.flat-=dt;continue}
-  const top=e.y-e.h;
-  e.x+=e.vx*dt;
-  if(e.x<e.l||e.x>e.r){e.x=clamp(e.x,e.l,e.r);e.vx*=-1}
-  e.blink-=dt;
-  const big=e.kind==='boss';
-  if(e.kind==='fly')e.y=G-49+22*Math.sin(clock*2.9+e.l);
-  else{
-   if((e.jump-=dt)<=0){e.vy=big?-138:-186;e.jump=big?2.9-region*.14:4-region*.21}
-   e.vy+=678*dt;e.y=Math.min(G,e.y+e.vy*dt);if(e.y===G)e.vy=0;
-  }
+  if(e.flat)continue;
+  const top=e.top,big=e.kind==='boss';
   if(Math.abs(p.x-e.x)>=(big?21:17)||p.y<e.y-e.h||p.y-p.h>=e.y)continue;
   if(old<=top+3&&p.vy>0){
    if(--e.life<=0)e.flat=.38;
@@ -346,18 +411,21 @@ function advance(dt){
    p.vy=big?-298:-220;p.y=e.y-e.h;p.ground=false;grace=0;
    score+=100;burst(e.x,p.y,'#ffcb36','+100');tone(550,66,.16,'triangle');tone(132,49,.16,'square',.05);
   }else hurt(false,e);
-  if(mode!=='run')return;
+  if(!hp||mode!=='run')return;
  }
- enemies=enemies.filter(e=>e.flat>=0);
- for(const f of fx){f.x+=f.vx*dt;f.y+=f.vy*dt;if(!f.label)f.vy+=420*dt;f.life-=dt}
- fx=fx.filter(f=>f.life>0);
  cam=clamp(p.x-W*.33,0,Math.max(0,castle+115-W));
  if(!boss&&p.x+8>=castle&&p.y>G-65){
-  bonus=Math.ceil(remaining)*5;score+=bonus;
+  if(pair){
+   runners[player].finish=clamp((castle-8-lastX)/Math.max(.0001,p.x-lastX),0,1);
+   return
+  }
+  bonus=Math.ceil(remaining)*5;score+=bonus;finishLevel()
+ }
+}
+function finishLevel(){
   unlocked=Math.max(unlocked,Math.min(32,stage+1));
   try{localStorage.setItem('spore.32',unlocked)}catch{}
   change(stage===32?'win':'next');tone(430,950,.36);tone(720,1440,.32,'triangle',.14);
- }
 }
 
 // Pixel artwork. Coordinates of actors are at the soles.
@@ -614,6 +682,7 @@ function hud(){
   box(W-17,15,1,3,cream);box(W-14,14,1,5,cream);box(W-15,13,1,1,cream);box(W-15,19,1,1,cream)
  }
  if(mode==='menu')return;
+ if(pair){raceHud();return}
  const narrow=W<345;
  panel(6,6,narrow?153:276,23,ink,3);
  for(let i=0;i<3;i++){
@@ -627,18 +696,14 @@ function hud(){
  const x=narrow?6:161,y=narrow?41:18;
  label('● '+coins+'/20',x+27,y,10,'#ffce37');
  label('ВРЕМЯ '+Math.ceil(remaining),x+88,y,10,remaining<=15?'#ff685a':cream);
- if(pair){
-  panel(6,narrow?54:31,57,15,ink);
-  label('ИГРОК '+(player+1),34,narrow?62:39,9,player?'#8fffff':'#ffd765')
- }
  if(mode==='run'){
-  const pos=(narrow?(pair?81:62):42)+Math.round(offset*.55);
+  const pos=(narrow?62:42)+Math.round(offset*.55);
   dive.hidden=!!reef||!nearGate();
   if(reef){
    label('Жемчуг '+reef.count+'/12  •  '+Math.ceil(reef.left)+' с',W/2,pos,11,'#8fffff');
    label('Прыжок — плыть вверх',W/2,pos+14,9);
   }else if(!dive.hidden){
-   const y=narrow?Math.max(pair?71:53,offset+30):offset+32;
+   const y=narrow?Math.max(53,offset+30):offset+32;
    hit(dive,W/2-47,y,94,23);panel(W/2-47,y,94,23,ink);
    label('↓  Нырнуть',W/2,y+12,12,'#91fffa')
   }else if((clock<3.6||p.x<70)&&p.y+offset>pos+55){
@@ -674,18 +739,28 @@ function overlay(){
    panel(mid-65,y,130,23,chosen?'#97ed48':'#414867',3);
    if(chosen)sprite(cap,mid-60,y+4);
    c.font='900 11px Arial';c.fillStyle=chosen?ink:cream;c.textAlign='center';c.textBaseline='middle';
-   c.fillText(i?'ДВА ИГРОКА':'ОДИН ИГРОК',mid+6,y+12)
+   c.fillText(i?'ДВОЕ • ГОНКА':'ОДИН ИГРОК',mid+6,y+12)
   }
   hit(select,mid-65,180+offset,130,24);
   label('ЭТАП   '+number(pick)+(unlocked>1?'   ↻':''),mid,192,10,'#ffde54');
-  label(padId>=0?'SELECT   выбор     START   играть':W<320?'Два игрока ходят по очереди':'↑ ↓  Игроки      ← →  Этап      ENTER  Старт',mid,232,10);
+  label(padId>=0?'SELECT   выбор     START   играть':W<320?'Два игрока — гонка до замка':'↑ ↓  Игроки      ← →  Этап      ENTER  Старт',mid,232,10);
   label(touch&&W<440?'Слева — бег, справа — прыжок':W<320?'A D  Бег     •     Пробел  Прыжок':'A D  Бег      ПРОБЕЛ  Прыжок      ESC  Пауза',mid,249,9);
   return
  }else{
   box(0,-offset,W,H,'#15143094');
-  label(({turn:'Ход игрока '+(player+1),over:'GAME OVER',next:'Уровень пройден!',win:'Победа!',pause:'Пауза'})[mode],mid,85,Math.min(26,W/10),'#ffdf55');
-  label(pair&&['over','win'].includes(mode)?'1И  '+(player?slots[0]?.score||0:score)+'     •     2И  '+(player?score:slots[1]?.score||0):'Счёт  '+score+'     •     Мир  '+number(stage),mid,111,12)
-  label(pair&&mode==='win'?'Победил игрок '+(player+1):mode==='next'||mode==='win'?'Бонус за время  +'+bonus:reason||worlds[region][0],mid,128,10,'#c7ff9a');
+  if(pair){
+   const [a,b]=runners,lead=a.wins-b.wins||a.score-b.score;
+   const result=winner<0?'Ничья на финише':'Первым пришёл И'+(winner+1);
+   const champion=lead===0?'Ничья':'Чемпион — И'+(lead>0?1:2);
+   label(mode==='pause'?'Пауза':mode==='win'?champion:result,mid,72,Math.min(23,W/11),cream);
+   label('Победы   '+a.wins+' : '+b.wins,mid,97,14,'#ffde54');
+   label('И1   '+a.score+'      И2   '+b.score,mid,115,11);
+   label(mode==='win'?result:mode==='pause'?'И1  WASD      И2  Стрелки':'Первый у замка выигрывает этап',mid,131,10,'#b1faff')
+  }else{
+   label(({over:'GAME OVER',next:'Уровень пройден!',win:'Победа!',pause:'Пауза'})[mode],mid,85,Math.min(26,W/10),'#ffdf55');
+   label('Счёт  '+score+'     •     Мир  '+number(stage),mid,111,12);
+   label(mode==='next'||mode==='win'?'Бонус за время  +'+bonus:reason||worlds[region][0],mid,128,10,'#c7ff9a')
+  }
   hit(back,mid-48,181+offset,96,23);panel(mid-48,181,96,23,ink);label('В меню',mid,193,11)
  }
  const y=143;
@@ -711,7 +786,8 @@ function underwater(){
   panel(o.x-6,o.y-6,12,12,'#c27cff',3);panel(o.x-4,o.y-5,8,8,'#ffe9ff',2);box(o.x-2,o.y-3,3,3,'white')
  }
  panel(510,82,24,128,'#41f8da88',4);label('Выход',509,73,10);
- mushroom(r.x,r.y+10,down('l')?-1:1,Math.sin(time*8),true);
+ if(pair&&player)c.filter='hue-rotate(155deg)';
+ mushroom(r.x,r.y+10,down('l')?-1:1,Math.sin(time*8),true);c.filter='none';
  c.restore()
 }
 function drawGate(){
@@ -726,15 +802,21 @@ function drawGate(){
 // Lift the camera for jumps from high ledges, leaving the HUD fixed.
 function viewShift(){
  if(mode==='menu'||reef)return 0;
- const safeTop=(W<345?(pair?70:54):(pair?48:31))-offset;
+ if(pair){
+  const high=split?p.y:Math.min(...runners.map(r=>r.p.y));
+  return Math.round(Math.max(0,88-offset-high))
+ }
+ const safeTop=(W<345?54:31)-offset;
  return Math.round(Math.max(0,safeTop+25-p.y))
 }
 function draw(){
- if(reef){
-  c.save();c.translate(0,offset);underwater();c.restore();hud();
-  if(mode!=='run'){c.save();c.translate(0,offset);overlay();c.restore()}
-  return
- }
+ if(pair)raceView();
+ else if(reef){c.save();c.translate(0,offset);underwater();c.restore()}
+ else landscape();
+ hud();
+ if(mode!=='run'){c.save();c.translate(0,offset);overlay();c.restore()}
+}
+function landscape(){
  c.save();c.translate(0,offset);sky();c.save();c.translate(-Math.round(cam),viewShift());
  if(mode==='menu'){
   ground({x:0,w:W});
@@ -765,16 +847,106 @@ function draw(){
    if(e.blink>0)c.globalAlpha=.5;
    plumberArt(e,e.kind==='boss'?1.5:1);c.globalAlpha=1;
   }
-  if(p.shield){
-   c.beginPath();c.arc(Math.round(p.x),Math.round(p.y)-11,17,0,Math.PI*2);
-   c.strokeStyle='#94ffff';c.lineWidth=2;c.stroke()
+  if(!pair)drawHero(p,walk);
+  else{
+   const [a,b]=runners;
+   const overlap=!a.reef&&!b.reef&&Math.abs(a.p.y-b.p.y)<23;
+   const gap=overlap?Math.max(0,(22-Math.abs(a.p.x-b.p.x))/2):0;
+   for(const [i,r] of runners.entries()){
+    if(r.reef)continue;
+    const dx=(i===(a.p.x<=b.p.x?0:1)?-gap:gap)+Math.max(0,10+gap-Math.min(a.p.x,b.p.x));
+    drawHero(r.p,r.walk,i,dx)
+   }
   }
-  if(p.inv>0&&Math.floor(p.inv*14)%2)c.globalAlpha=.35;
-  if(pair&&player===1) c.filter='hue-rotate(155deg)';
-  mushroom(p.x,p.y,p.dir,Math.sin(walk*.23),!p.ground);c.globalAlpha=1;c.filter='none';
   for(const f of fx)if(f.label)label(f.label,f.x,f.y,11,'#ffe053');else box(f.x,f.y,3,3,f.color);
  }
- c.restore();c.restore();hud();if(mode!=='run'){c.save();c.translate(0,offset);overlay();c.restore()}
+ c.restore();c.restore();
+}
+
+function drawHero(body,stride,i=0,dx=0){
+ const x=body.x+dx,y=body.y;
+ c.save();
+ if(body.shield){
+  c.beginPath();c.arc(Math.round(x),Math.round(y)-11,17,0,Math.PI*2);
+  c.strokeStyle='#94ffff';c.lineWidth=2;c.stroke()
+ }
+ if(body.inv>0&&Math.floor(body.inv*14)%2)c.globalAlpha=.35;
+ if(i)c.filter='hue-rotate(155deg)';
+ mushroom(x,y,body.dir,Math.sin(stride*.23),!body.ground);
+ c.restore();
+ if(pair){
+  const r=runners[i];
+  label(r.delay?Math.ceil(r.delay)+' с':'И'+(i+1),x,y-30,10,colors[i])
+ }
+}
+function raceView(){
+ const [a,b]=runners,dist=Math.abs(a.p.x-b.p.x);
+ split=!!(a.reef||b.reef)||dist>W*(split?.45:.60);
+ if(!split){
+  cam=clamp((a.p.x+b.p.x)*.5-W*.41,0,Math.max(0,castle+115-W));
+  landscape();return
+ }
+ const fullW=W,fullH=H,baseOffset=offset,stacked=W<350;
+ const width=stacked?W:W/2,height=stacked?H/2:H;
+ const screen=c;
+ // Render at full pixel resolution before fitting each camera into its pane.
+ const scale=Math.min(1,height/270);
+ W=Math.round(width/scale);H=Math.round(height/scale);offset=Math.round((H-270)*.6);
+ if(pane.width!==W||pane.height!==H){pane.width=W;pane.height=H}
+ screen.save();screen.imageSmoothingEnabled=false;
+ c=pane.getContext('2d');
+ for(let i=0;i<2;i++){
+  const x=stacked?0:i*width,y=stacked?i*height:0;
+  loadRunner(i);
+  cam=clamp(p.x-W*.36,0,Math.max(0,castle+115-W));
+  if(reef){c.save();c.translate(0,offset);underwater();c.restore()}
+  else landscape();
+  box(0,0,W,2,colors[i]);
+  if(reef)label('И'+(i+1)+'   '+reef.count+'/12   '+Math.ceil(reef.left)+' с',W/2,offset+62,10,colors[i]);
+  screen.drawImage(pane,x,y,width,height)
+ }
+ screen.restore();c=screen;
+ W=fullW;H=fullH;offset=baseOffset;loadRunner(0);
+ if(stacked)box(0,height-2,W,2,ink);else box(width-1,0,2,H,ink)
+}
+function raceButtons(){
+ const keys=[],size=Math.min(35,Math.floor((W-14)/6)-3);
+ for(let i=0;i<2;i++){
+  const x=i?W-3*(size+3)-5:6;
+  if(touch)for(let k=0;k<3;k++)keys.push({i,k:'lrj'[k],x:x+k*(size+3),y:H-size-8,size});
+  const r=runners[i];
+  if(!r.delay&&!gate.used&&r.p.ground&&r.p.y===G&&Math.abs(r.p.x-gate.x)<23)
+   keys.push({i,k:'d',x:i?W-44:9,y:offset+65,size:34})
+ }
+ return keys
+}
+function raceHud(){
+ const compact=W<385;
+ for(const [i,r] of runners.entries()){
+  const x=compact?5:i?Math.round(W/2)+4:5,y=compact?5+i*23:5;
+  panel(x,y,155,21,ink,3);
+  label('И'+(i+1),x+12,y+11,10,colors[i]);
+  label('♥'+r.hp,x+34,y+11,10,'#ff6771');
+  label('●'+r.coins,x+59,y+11,10,'#ffd44a');
+  label(String(r.score).padStart(5,'0'),x+97,y+11,10);
+  label(Math.ceil(r.remaining)+'с',x+136,y+11,10,r.remaining<15?'#ff8b79':cream);
+  box(5,H-6+i*3,W-10,3,ink);
+  box(5,H-6+i*3,clamp(r.p.x/castle,0,1)*(W-10),2,colors[i])
+ }
+ if(mode!=='run')return;
+ icon(pause,W-56,6);for(let i of [7,13])box(W-56+i,12,3,10,cream);
+ const y=compact?60:39;
+ label('Мир '+number(stage)+'    •    Победы  '+runners[0].wins+' : '+runners[1].wins,W/2,y,10);
+ if(!split&&clock<4&&runners.every(r=>r.p.y>125)){
+  label('Кто первым доберётся до замка?',W/2,y+20,11);
+  label('И1   A D · W · S',W/2,y+37,10,colors[0]);
+  label('И2   ← → · ↑ · ↓',W/2,y+51,10,colors[1])
+ }
+ for(const {i,k,x,y,size} of raceButtons()){
+  panel(x,y,size,size,ink,3);
+  panel(x+2,y+2,size-4,size-5,i?'#15676e':'#8c4a24',2);
+  label(({l:'◀',r:'▶',j:'▲',d:'▼'})[k],x+size/2,y+size/2,13,colors[i])
+ }
 }
 change('menu');
 let last=performance.now(),acc=0;
