@@ -1,4 +1,4 @@
-# Грибок · 3.0.0
+# Типо грибок · 3.0.1
 
 [Играть в браузере](https://maksimdenisov31.github.io/spore-stomp/) или [скачать игру](https://github.com/MaksimDenisov31/spore-stomp/archive/refs/heads/main.zip). Распакуйте архив и откройте index.html. Все изображения, звуки, стили и код находятся внутри файла.
 

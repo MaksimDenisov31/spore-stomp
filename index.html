@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Грибок</title>
+<title>Типо грибок</title>
 <style>
 *{box-sizing:border-box;touch-action:none;user-select:none}
 body{margin:0;background:#172038;overflow:hidden}
@@ -9,7 +9,7 @@ canvas{display:block;width:100vw;height:100dvh;image-rendering:pixelated}
 button{position:absolute;background:transparent;border:0;color:transparent;cursor:pointer;font-size:0}
 button:focus-visible{outline:3px dashed white}
 </style>
-<canvas aria-label="Грибок. Бег — стрелки или A и D, прыжок — пробел, W или вверх. Пауза — Escape."></canvas>
+<canvas aria-label="Типо грибок. Бег — стрелки или A и D, прыжок — пробел, W или вверх. Пауза — Escape."></canvas>
 <button id="play">Играть</button><button id="sound">Звук</button><button id="pause">Пауза</button>
 <button id="duo">Два игрока</button><button id="dive">Нырнуть</button><button id="select">Выбрать этап</button><button id="back">Назад</button><script>
 'use strict';
@@ -576,6 +576,7 @@ function fort(x){
 
 // Five-column lettering for the title
 const letters={
+ Т:[31,31,4,4,4,4,4],П:[31,27,27,27,27,27,27],
  К:[25,27,30,28,30,27,25],Г:[31,31,24,24,24,24,24],Р:[30,27,27,30,24,24,24],И:[19,19,23,23,27,27,25],
  Б:[31,24,24,30,27,27,30],Н:[27,27,27,31,27,27,27],О:[14,27,27,27,27,27,14],
  Й:[10,4,19,23,27,27,25],Е:[31,24,24,30,24,24,31],В:[30,27,27,30,27,27,30],
@@ -655,8 +656,8 @@ function hud(){
 function overlay(){
  const menu=mode==='menu',mid=Math.floor(W/2);
  if(menu){
-  const k=Math.min(9,Math.floor((W-10)/35));
-  title('ГРИБОК',Math.round(68-3.5*k),k,true);
+  title('ТИПО',11,5,false);
+  title('ГРИБОК',57,6,true);
   label('8 МИРОВ   •   32 ЭТАПА',mid,112,10,cream);
   panel(mid-69,125,138,80,ink,5);
   for(let i=0;i<2;i++){
