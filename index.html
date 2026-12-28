@@ -701,7 +701,7 @@ function hud(){
   dive.hidden=!!reef||!nearGate();
   if(reef){
    label('Жемчуг '+reef.count+'/12  •  '+Math.ceil(reef.left)+' с',W/2,pos,11,'#8fffff');
-   label('Прыжок — плыть вверх',W/2,pos+14,9);
+   label('Чтобы всплыть, нажимай прыжок несколько раз',W/2,pos+13,Math.min(9,W/25));
   }else if(!dive.hidden){
    const y=narrow?Math.max(53,offset+30):offset+32;
    hit(dive,W/2-47,y,94,23);panel(W/2-47,y,94,23,ink);
@@ -902,7 +902,6 @@ function raceView(){
   if(reef){c.save();c.translate(0,offset);underwater();c.restore()}
   else landscape();
   box(0,0,W,2,colors[i]);
-  if(reef)label('И'+(i+1)+'   '+reef.count+'/12   '+Math.ceil(reef.left)+' с',W/2,offset+62,10,colors[i]);
   screen.drawImage(pane,x,y,width,height)
  }
  screen.restore();c=screen;
@@ -923,7 +922,7 @@ function raceButtons(){
 function raceHud(){
  const compact=W<385;
  for(const [i,r] of runners.entries()){
-  const x=compact?5:i?Math.round(W/2)+4:5,y=compact?5+i*23:5;
+  const x=compact?5:i?Math.min(Math.round(W/2)+4,W-216):5,y=compact?5+i*23:5;
   panel(x,y,155,21,ink,3);
   label('И'+(i+1),x+12,y+11,10,colors[i]);
   label('♥'+r.hp,x+34,y+11,10,'#ff6771');
@@ -936,7 +935,12 @@ function raceHud(){
  if(mode!=='run')return;
  icon(pause,W-56,6);for(let i of [7,13])box(W-56+i,12,3,10,cream);
  const y=compact?60:39;
- label('Мир '+number(stage)+'    •    Победы  '+runners[0].wins+' : '+runners[1].wins,W/2,y,10);
+ const swimmer=runners.findIndex(r=>r.reef);
+ if(swimmer>=0){
+  const room=runners[swimmer].reef;
+  label('И'+(swimmer+1)+'   '+room.count+'/12   '+Math.ceil(room.left)+' с',W/2,y,10,colors[swimmer]);
+  label('Нажимай прыжок несколько раз',W/2,y+12,9)
+ }else label('Мир '+number(stage)+'    •    Победы  '+runners[0].wins+' : '+runners[1].wins,W/2,y,10);
  if(!split&&clock<4&&runners.every(r=>r.p.y>125)){
   label('Кто первым доберётся до замка?',W/2,y+20,11);
   label('И1   A D · W · S',W/2,y+37,10,colors[0]);
